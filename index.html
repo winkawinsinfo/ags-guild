@@ -297,6 +297,18 @@
       text-align: left;
     }
     .cal-note-chip:active { opacity: 0.65; }
+    .cal-note-server {
+      display: block;
+      font-weight: 700;
+      color: #005C29;
+      margin-bottom: 1px;
+    }
+    .view-note-server {
+      font-size: 13px;
+      font-weight: 700;
+      color: #005C29;
+      margin-bottom: 6px;
+    }
     .cal-more-tag {
       font-size: 8.5px;
       font-weight: 700;
@@ -886,6 +898,7 @@
         <button type="button" class="sheet-close" id="closeViewNoteModal">✕</button>
       </div>
       <div class="sheet-body">
+        <div class="view-note-server" id="viewNoteServer" style="display:none"></div>
         <div class="view-note-body" id="viewNoteBody"></div>
       </div>
       <div class="sheet-foot">
@@ -905,6 +918,10 @@
         <div class="field">
           <label>Date</label>
           <input type="date" id="fNoteDate" />
+        </div>
+        <div class="field">
+          <label>Server</label>
+          <input type="text" id="fNoteServer" placeholder="ชื่อ Server..." />
         </div>
         <div class="field">
           <label>Note / Schedule</label>
@@ -1071,9 +1088,11 @@
         const cls = ['cal-cell'];
         if (ds === todayStr) cls.push('today');
         if (ds === state.selectedDate) cls.push('selected');
-        const notesHtml = dayNotes.map(n =>
-          `<div class="cal-note-chip" data-row="${n.row_number}">${escapeHtml(n.Note)}</div>`
-        ).join('');
+        const notesHtml = dayNotes.map(n => {
+          const srv = (n.Server || '').trim();
+          const srvHtml = srv ? `<span class="cal-note-server">${escapeHtml(srv)}</span>` : '';
+          return `<div class="cal-note-chip" data-row="${n.row_number}">${srvHtml}${escapeHtml(n.Note)}</div>`;
+        }).join('');
         cells.push(`
           <div class="${cls.join(' ')}" data-date="${ds}">
             <span class="cal-day-num num">${d}</span>
@@ -1110,7 +1129,14 @@
       const m = noteObj.Date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
       const lbl = m ? `${parseInt(m[3], 10)} ${ENG_MONTHS[parseInt(m[2], 10) - 1]} ${m[1]}` : noteObj.Date;
       document.getElementById('viewNoteDateTitle').textContent = lbl;
-      document.getElementById('viewNoteBody').textContent = noteObj.Note;
+      const srvEl = document.getElementById('viewNoteServer');
+      if (noteObj.Server && noteObj.Server.trim()) {
+        srvEl.textContent = `Server: ${noteObj.Server.trim()}`;
+        srvEl.style.display = 'block';
+      } else {
+        srvEl.style.display = 'none';
+      }
+      document.getElementById('viewNoteBody').textContent = noteObj.Note || '';
       document.getElementById('viewNoteModal').classList.add('open');
     }
     function closeViewNoteModal() { document.getElementById('viewNoteModal').classList.remove('open'); }
@@ -1128,9 +1154,10 @@
       document.getElementById('noteModalTitle').textContent = noteObj ? 'Edit Schedule Note' : 'Add Schedule Note';
       document.getElementById('deleteNoteBtn').style.display = noteObj ? 'block' : 'none';
       document.getElementById('fNoteDate').value = noteObj ? noteObj.Date : state.selectedDate;
-      document.getElementById('fNoteText').value = noteObj ? noteObj.Note : '';
+      document.getElementById('fNoteServer').value = noteObj ? (noteObj.Server || '') : '';
+      document.getElementById('fNoteText').value = noteObj ? (noteObj.Note || '') : '';
       document.getElementById('noteModal').classList.add('open');
-      setTimeout(() => document.getElementById('fNoteText').focus(), 80);
+      setTimeout(() => document.getElementById('fNoteServer').focus(), 80);
     }
     function closeNoteModal() { document.getElementById('noteModal').classList.remove('open'); }
 
@@ -1140,17 +1167,18 @@
 
     document.getElementById('saveNoteBtn').addEventListener('click', async () => {
       const d = document.getElementById('fNoteDate').value;
+      const srv = document.getElementById('fNoteServer').value.trim();
       const txt = document.getElementById('fNoteText').value.trim();
-      if (!d || !txt) { showToast('Please enter date and note', true); return; }
+      if (!d || (!txt && !srv)) { showToast('Please enter date and note/server', true); return; }
       const btn = document.getElementById('saveNoteBtn');
       btn.disabled = true;
       btn.textContent = 'Saving...';
       try {
         if (state.editingNote && state.editingNote.row_number) {
-          await callApi('note_update', { row_number: state.editingNote.row_number, Date: d, Note: txt });
+          await callApi('note_update', { row_number: state.editingNote.row_number, Date: d, Server: srv, Note: txt });
           showToast('Schedule updated');
         } else {
-          await callApi('note_add', { Date: d, Note: txt });
+          await callApi('note_add', { Date: d, Server: srv, Note: txt });
           showToast('Schedule added');
         }
         state.selectedDate = d;
