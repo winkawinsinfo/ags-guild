@@ -966,7 +966,9 @@
       period: 'all',
       ovYear: new Date().getFullYear(),
       ovMonth: new Date().getMonth() + 1,
-      gamingRows: []
+      gamingRows: [],
+      isLoading: true,
+      lastFetchedAt: 0
     };
 
     if (state.adminPin === ADMIN_PASSCODE) {
@@ -985,8 +987,9 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15000);
       try {
-        const res = await fetch(API_URL, {
+        const res = await fetch(`${API_URL}?t=${Date.now()}`, {
           method: 'POST',
+          cache: 'no-store',
           headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
           body: JSON.stringify({ action, pin: pinOverride || state.adminPin || '', data }),
           signal: controller.signal
@@ -1002,17 +1005,35 @@
       }
     }
 
-    async function fetchAll(silent = false) {
-      try {
-        const res = await callApi('list');
-        state.gamingRows = res.gamingRows || [];
-        state.notes = res.notes || [];
-        renderCalendar();
-        renderOverview();
-        if (!silent) showToast('Synced latest data');
-      } catch (e) {
-        showToast('Sync failed: ' + e.message, true);
-      }
+    let fetchInFlight = null;
+    async function fetchAll(silent = false, retryCount = 0) {
+      if (fetchInFlight) return fetchInFlight;
+      state.isLoading = true;
+      if (!state.lastFetchedAt) renderOverview();
+      fetchInFlight = (async () => {
+        try {
+          const res = await callApi('list');
+          state.gamingRows = res.gamingRows || [];
+          state.notes = res.notes || [];
+          state.lastFetchedAt = Date.now();
+          state.isLoading = false;
+          renderCalendar();
+          renderOverview();
+          if (!silent) showToast('Synced latest data');
+        } catch (e) {
+          state.isLoading = false;
+          if (retryCount < 1) {
+            fetchInFlight = null;
+            setTimeout(() => fetchAll(silent, retryCount + 1), 1500);
+            return;
+          }
+          renderOverview();
+          if (!silent) showToast('Sync failed: ' + e.message, true);
+        } finally {
+          fetchInFlight = null;
+        }
+      })();
+      return fetchInFlight;
     }
 
     // --- Passcode Gate (000000) ---
@@ -1256,7 +1277,7 @@
 
       const listEl = document.getElementById('gamingTxList');
       if (!rows.length) {
-        listEl.innerHTML = `<div class="empty-state">No Gaming transactions in this period</div>`;
+        listEl.innerHTML = `<div class="empty-state">${state.isLoading ? 'Loading latest data...' : 'No Gaming transactions in this period'}</div>`;
         return;
       }
 
@@ -1302,9 +1323,19 @@
     function setTab(go) {
       document.getElementById('appFrame').dataset.tab = go;
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.go === go));
-      if (go === 'overview') renderOverview();
-      else renderCalendar();
+      if (go === 'overview') {
+        renderOverview();
+        if (!state.lastFetchedAt || Date.now() - state.lastFetchedAt > 10000) fetchAll(true);
+      } else {
+        renderCalendar();
+      }
     }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') fetchAll(true);
+    });
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted || !state.lastFetchedAt) fetchAll(true);
+    });
     document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => setTab(btn.dataset.go)));
 
     document.querySelectorAll('#periodToggle .mode-pill').forEach(p => {
