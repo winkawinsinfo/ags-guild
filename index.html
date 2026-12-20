@@ -1013,7 +1013,7 @@
       fetchInFlight = (async () => {
         try {
           const res = await callApi('list');
-          state.gamingRows = res.gamingRows || [];
+          state.gamingRows = (res.gamingRows || []).filter(r => String(r.Category || '').trim().toLowerCase() === 'ags guild');
           state.notes = res.notes || [];
           state.lastFetchedAt = Date.now();
           state.isLoading = false;
